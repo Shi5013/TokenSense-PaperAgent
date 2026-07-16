@@ -1,0 +1,9 @@
+.env
+telemetry.sqlite3
+telemetry.sqlite3-shm
+telemetry.sqlite3-wal
+__pycache__/
+*.py[cod]
+outputs/
+.venv/
+eval_queries.jsonl
