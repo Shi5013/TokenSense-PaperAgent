@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "description": "Copy licensed, year-specific JCR data into a private local file. The placeholder below is intentionally not a real ranking.",
+  "venues": [
+    {
+      "canonical_name": "EXAMPLE JOURNAL — REPLACE ME",
+      "scheme": "JCR",
+      "tier": "Q1",
+      "score": 1.0,
+      "report_year": 2025,
+      "categories": ["EXAMPLE CATEGORY"],
+      "issn_l": "0000-0000",
+      "issns": ["0000-0000"],
+      "source_ids": ["https://openalex.org/S000000000"],
+      "aliases": ["Example Journal"]
+    }
+  ]
+}

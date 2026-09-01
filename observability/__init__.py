@@ -1,1 +1,1 @@
-"""SQLite telemetry, token gateway and usage reporting."""
+"""Direct token accounting and stage-timing utilities."""

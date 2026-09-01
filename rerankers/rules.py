@@ -29,6 +29,12 @@ def rank_papers(papers: list[Paper], plan: QueryPlan) -> list[Paper]:
             + 0.03 * paper.score_breakdown["source_agreement"]
             + 0.02 * paper.score_breakdown["abstract_quality"]
         )
+        semantic_weight = 0.30 + 0.30 + 0.15
+        paper.reranker_score = (
+            0.30 * paper.score_breakdown["topic_match"]
+            + 0.30 * paper.score_breakdown["constraint_match"]
+            + 0.15 * paper.score_breakdown["method_match"]
+        ) / semantic_weight
         paper.relevance_label = _label(paper.score)
     return sorted(papers, key=lambda p: p.score, reverse=True)
 

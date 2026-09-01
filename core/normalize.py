@@ -1,23 +1,24 @@
 from __future__ import annotations
 
-from core.models import Paper, normalize_title
+from core.models import Paper
 
 
 def dedupe_papers(papers: list[Paper]) -> list[Paper]:
-    by_key: dict[str, Paper] = {}
-    title_index: dict[str, str] = {}
+    merged: list[Paper] = []
     for paper in papers:
         if not paper.title:
             continue
-        key = paper.key()
-        title_key = normalize_title(paper.title)
-        existing_key = title_index.get(title_key)
-        if existing_key and existing_key in by_key:
-            by_key[existing_key].merge(paper)
+        keys = set(paper.identity_keys())
+        matching_indexes = [
+            index
+            for index, existing in enumerate(merged)
+            if keys.intersection(existing.identity_keys())
+        ]
+        if not matching_indexes:
+            merged.append(paper)
             continue
-        if key in by_key:
-            by_key[key].merge(paper)
-        else:
-            by_key[key] = paper
-            title_index[title_key] = key
-    return list(by_key.values())
+        target = merged[matching_indexes[0]]
+        target.merge(paper)
+        for duplicate_index in reversed(matching_indexes[1:]):
+            target.merge(merged.pop(duplicate_index))
+    return merged

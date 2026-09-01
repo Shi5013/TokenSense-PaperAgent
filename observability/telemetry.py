@@ -1,7 +1,7 @@
-"""SQLite telemetry and trace-context helpers for the retrieval pipeline.
+"""Direct model-response token accounting and stage timing.
 
-The module deliberately stores metadata and usage numbers only.  Prompts,
-queries, model responses, and credentials are never persisted.
+Only counters and timings are stored. Prompts, responses, and credentials are
+never persisted.
 """
 from __future__ import annotations
 
@@ -18,8 +18,6 @@ from typing import Any, Iterator
 @dataclass(frozen=True)
 class TraceContext:
     run_id: str
-    tool_call_id: str
-    tenant_id: str | None
     stage: str
 
 
@@ -30,20 +28,6 @@ _trace_context: contextvars.ContextVar[TraceContext | None] = contextvars.Contex
 
 def new_run_id() -> str:
     return f"run_{uuid.uuid4().hex}"
-
-
-def current_trace_headers() -> dict[str, str]:
-    context = _trace_context.get()
-    if context is None:
-        return {}
-    headers = {
-        "X-Run-ID": context.run_id,
-        "X-Tool-Call-ID": context.tool_call_id,
-        "X-Stage": context.stage,
-    }
-    if context.tenant_id:
-        headers["X-Tenant-ID"] = context.tenant_id
-    return headers
 
 
 class TelemetryStore:
@@ -63,11 +47,9 @@ class TelemetryStore:
         with self._connect() as connection:
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS stage_events (
+                CREATE TABLE IF NOT EXISTS direct_stage_events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     run_id TEXT NOT NULL,
-                    tool_call_id TEXT NOT NULL,
-                    tenant_id TEXT,
                     stage TEXT NOT NULL,
                     event_type TEXT NOT NULL,
                     timestamp_ms INTEGER NOT NULL,
@@ -79,11 +61,9 @@ class TelemetryStore:
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS llm_calls (
+                CREATE TABLE IF NOT EXISTS direct_token_usage (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     run_id TEXT NOT NULL,
-                    tool_call_id TEXT NOT NULL,
-                    tenant_id TEXT,
                     stage TEXT NOT NULL,
                     provider TEXT,
                     model TEXT,
@@ -102,9 +82,11 @@ class TelemetryStore:
                 """
             )
             connection.execute(
-                "CREATE INDEX IF NOT EXISTS idx_stage_events_run ON stage_events(run_id, stage)"
+                "CREATE INDEX IF NOT EXISTS idx_direct_stage_run ON direct_stage_events(run_id, stage)"
             )
-            connection.execute("CREATE INDEX IF NOT EXISTS idx_llm_calls_run ON llm_calls(run_id, stage)")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_direct_tokens_run ON direct_token_usage(run_id, stage)"
+            )
 
     def record_stage(
         self, context: TraceContext, event_type: str, *, latency_ms: float | None = None,
@@ -114,11 +96,11 @@ class TelemetryStore:
             return
         with self._connect() as connection:
             connection.execute(
-                """INSERT INTO stage_events
-                (run_id, tool_call_id, tenant_id, stage, event_type, timestamp_ms, latency_ms, status, attributes_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO direct_stage_events
+                (run_id, stage, event_type, timestamp_ms, latency_ms, status, attributes_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    context.run_id, context.tool_call_id, context.tenant_id, context.stage,
+                    context.run_id, context.stage,
                     event_type, int(time.time() * 1000), latency_ms, status, attributes_json,
                 ),
             )
@@ -133,29 +115,83 @@ class TelemetryStore:
         usage = usage or {}
         details = usage.get("prompt_tokens_details") or {}
         completion_details = usage.get("completion_tokens_details") or {}
+        input_tokens = _first_int(usage, "prompt_tokens", "input_tokens")
+        output_tokens = _first_int(usage, "completion_tokens", "output_tokens")
+        total_tokens = _first_int(usage, "total_tokens")
+        if total_tokens is None and (input_tokens is not None or output_tokens is not None):
+            total_tokens = (input_tokens or 0) + (output_tokens or 0)
         with self._connect() as connection:
             connection.execute(
-                """INSERT INTO llm_calls
-                (run_id, tool_call_id, tenant_id, stage, provider, model, timestamp_ms, latency_ms,
+                """INSERT INTO direct_token_usage
+                (run_id, stage, provider, model, timestamp_ms, latency_ms,
                  input_tokens, output_tokens, cached_tokens, reasoning_tokens, total_tokens,
                  retry_index, status, usage_source, error_type)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    context.run_id, context.tool_call_id, context.tenant_id, context.stage,
+                    context.run_id, context.stage,
                     provider, model, int(time.time() * 1000), latency_ms,
-                    _as_int(usage.get("prompt_tokens")), _as_int(usage.get("completion_tokens")),
+                    input_tokens, output_tokens,
                     _as_int(details.get("cached_tokens")), _as_int(completion_details.get("reasoning_tokens")),
-                    _as_int(usage.get("total_tokens")), retry_index, status, usage_source, error_type,
+                    total_tokens, retry_index, status, usage_source, error_type,
                 ),
             )
+
+    def usage_summary(self, run_id: str) -> dict[str, Any]:
+        """Return direct provider-reported token totals for one retrieval run."""
+        empty = {
+            "source": "direct_provider_responses",
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "calls": 0,
+            "unreported_calls": 0,
+            "by_stage": [],
+            "by_execution_backend": _usage_by_backend([]),
+        }
+        if not self.enabled:
+            return {**empty, "enabled": False}
+        query = """
+            SELECT stage, provider, model, COUNT(*),
+                   COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+                   COALESCE(SUM(total_tokens), 0),
+                   SUM(CASE WHEN total_tokens IS NULL THEN 1 ELSE 0 END)
+            FROM direct_token_usage WHERE run_id = ?
+            GROUP BY stage, provider, model ORDER BY stage, provider, model
+        """
+        with self._connect() as connection:
+            rows = connection.execute(query, (run_id,)).fetchall()
+        by_stage = [
+            {
+                "stage": row[0],
+                "provider": row[1],
+                "model": row[2],
+                "calls": row[3],
+                "input_tokens": row[4],
+                "output_tokens": row[5],
+                "total_tokens": row[6],
+                "unreported_calls": row[7],
+                "execution_backend": classify_execution_backend(row[1]),
+            }
+            for row in rows
+        ]
+        return {
+            "enabled": True,
+            "source": "direct_provider_responses",
+            "input_tokens": sum(item["input_tokens"] for item in by_stage),
+            "output_tokens": sum(item["output_tokens"] for item in by_stage),
+            "total_tokens": sum(item["total_tokens"] for item in by_stage),
+            "calls": sum(item["calls"] for item in by_stage),
+            "unreported_calls": sum(item["unreported_calls"] for item in by_stage),
+            "by_stage": by_stage,
+            "by_execution_backend": _usage_by_backend(by_stage),
+        }
 
 
 @contextlib.contextmanager
 def trace_stage(
-    store: TelemetryStore, *, run_id: str, tool_call_id: str, tenant_id: str | None,
-    stage: str, attributes_json: str | None = None,
+    store: TelemetryStore, *, run_id: str, stage: str, attributes_json: str | None = None,
 ) -> Iterator[TraceContext]:
-    context = TraceContext(run_id=run_id, tool_call_id=tool_call_id, tenant_id=tenant_id, stage=stage)
+    context = TraceContext(run_id=run_id, stage=stage)
     token = _trace_context.set(context)
     started = time.perf_counter()
     store.record_stage(context, "start", attributes_json=attributes_json)
@@ -176,3 +212,43 @@ def current_trace_context() -> TraceContext | None:
 
 def _as_int(value: Any) -> int | None:
     return int(value) if isinstance(value, (int, float)) else None
+
+
+def _first_int(values: dict[str, Any], *keys: str) -> int | None:
+    for key in keys:
+        value = _as_int(values.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def classify_execution_backend(provider: object) -> str:
+    normalized = str(provider or "").strip().lower()
+    if normalized in {"local", "ollama", "vllm", "transformers", "llama_cpp"}:
+        return "local_model"
+    return "closed_api"
+
+
+def _usage_by_backend(records: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    result = {
+        "closed_api": {
+            "calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "unreported_calls": 0,
+        },
+        "local_model": {
+            "calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "unreported_calls": 0,
+        },
+    }
+    for record in records:
+        backend = str(record.get("execution_backend") or "closed_api")
+        bucket = result.setdefault(backend, {})
+        for key in ("calls", "input_tokens", "output_tokens", "total_tokens", "unreported_calls"):
+            bucket[key] = int(bucket.get(key, 0)) + int(record.get(key, 0) or 0)
+    return result

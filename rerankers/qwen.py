@@ -44,9 +44,10 @@ def rerank_with_qwen(
         with urllib.request.urlopen(request, timeout=config.request_timeout) as response:
             body = json.loads(response.read().decode("utf-8"))
         ranked = _apply_results(candidates, body)
-        if ranked is None:
-            return None, {"backend": "qwen", "status": "fallback", "reason": "Qwen response has no valid results"}
         latency_ms = round((time.perf_counter() - started) * 1000, 3)
+        if ranked is None:
+            _record_usage(config, body.get("usage"), latency_ms, "failed", "InvalidResponse")
+            return None, {"backend": "qwen", "status": "fallback", "reason": "Qwen response has no valid results"}
         _record_usage(config, body.get("usage"), latency_ms, "success")
         return ranked, {
             "backend": "qwen",
@@ -76,6 +77,8 @@ def _academic_query(plan: QueryPlan) -> str:
         constraints.append(f"Venues: {', '.join(plan.venues)}")
     if plan.must_have_terms:
         constraints.append(f"Must include: {', '.join(plan.must_have_terms)}")
+    if plan.semantic_criteria:
+        constraints.append(f"Semantic criteria: {'; '.join(plan.semantic_criteria)}")
     suffix = "\n".join(constraints)
     return f"Academic paper retrieval request:\n{plan.original_query}" + (f"\nHard constraints:\n{suffix}" if suffix else "")
 
@@ -111,6 +114,7 @@ def _apply_results(candidates: list[Paper], body: dict[str, Any]) -> list[Paper]
         if not isinstance(score, (int, float)):
             score = 0.0
         paper.score = float(score)
+        paper.reranker_score = float(score)
         paper.score_breakdown = {"qwen_rerank": float(score)}
         paper.relevance_label = "qwen_reranked_candidate"
         ranked.append(paper)

@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "description": "Extensible venue mapping. CCF entries follow the current CCF AI conference directory; add licensed JCR quartiles locally when available.",
+  "source_version": "CCF seventh edition, 2026",
+  "source_url": "https://www.ccf.org.cn/Academic_Evaluation/AI/",
+  "venues": [
+    {
+      "canonical_name": "ACL",
+      "scheme": "CCF",
+      "tier": "A",
+      "score": 1.0,
+      "aliases": ["Annual Meeting of the Association for Computational Linguistics"]
+    },
+    {
+      "canonical_name": "NeurIPS",
+      "scheme": "CCF",
+      "tier": "A",
+      "score": 1.0,
+      "aliases": ["Conference on Neural Information Processing Systems", "Advances in Neural Information Processing Systems"]
+    },
+    {
+      "canonical_name": "AAAI",
+      "scheme": "CCF",
+      "tier": "A",
+      "score": 1.0,
+      "aliases": ["AAAI Conference on Artificial Intelligence", "Proceedings of the AAAI Conference on Artificial Intelligence"]
+    },
+    {
+      "canonical_name": "IJCAI",
+      "scheme": "CCF",
+      "tier": "A",
+      "score": 1.0,
+      "aliases": ["International Joint Conference on Artificial Intelligence"]
+    },
+    {
+      "canonical_name": "ICML",
+      "scheme": "CCF",
+      "tier": "A",
+      "score": 1.0,
+      "aliases": ["International Conference on Machine Learning"]
+    },
+    {
+      "canonical_name": "CVPR",
+      "scheme": "CCF",
+      "tier": "A",
+      "score": 1.0,
+      "aliases": ["IEEE/CVF Conference on Computer Vision and Pattern Recognition"]
+    },
+    {
+      "canonical_name": "ICCV",
+      "scheme": "CCF",
+      "tier": "A",
+      "score": 1.0,
+      "aliases": ["International Conference on Computer Vision"]
+    },
+    {
+      "canonical_name": "EMNLP",
+      "scheme": "CCF",
+      "tier": "B",
+      "score": 0.5,
+      "aliases": ["Conference on Empirical Methods in Natural Language Processing"]
+    },
+    {
+      "canonical_name": "COLING",
+      "scheme": "CCF",
+      "tier": "B",
+      "score": 0.5,
+      "aliases": ["International Conference on Computational Linguistics"]
+    },
+    {
+      "canonical_name": "ECCV",
+      "scheme": "CCF",
+      "tier": "B",
+      "score": 0.5,
+      "aliases": ["European Conference on Computer Vision"]
+    },
+    {
+      "canonical_name": "NAACL",
+      "scheme": "CCF",
+      "tier": "C",
+      "score": 0.2,
+      "aliases": ["North American Chapter of the Association for Computational Linguistics"]
+    },
+    {
+      "canonical_name": "EACL",
+      "scheme": "CCF",
+      "tier": "C",
+      "score": 0.2,
+      "aliases": ["Conference of the European Chapter of the Association for Computational Linguistics"]
+    },
+    {
+      "canonical_name": "AISTATS",
+      "scheme": "CCF",
+      "tier": "C",
+      "score": 0.2,
+      "aliases": ["International Conference on Artificial Intelligence and Statistics"]
+    },
+    {
+      "canonical_name": "CoNLL",
+      "scheme": "CCF",
+      "tier": "C",
+      "score": 0.2,
+      "aliases": ["Conference on Computational Natural Language Learning"]
+    }
+  ]
+}
